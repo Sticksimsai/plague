@@ -30,7 +30,7 @@ export function makePoller({ rpc, db, cfg, apply, onChange, log = console }) {
 
   async function fetchTx(sig) {
     for (let i = 0; i < 4; i++) {
-      const tx = await rpc('getTransaction', [sig, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }]);
+      const tx = await rpc('getTransaction', [sig, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 1 }]);
       if (tx) return tx;
       await sleep(800);
     }
@@ -42,7 +42,7 @@ export function makePoller({ rpc, db, cfg, apply, onChange, log = console }) {
     if (!sigs.length) return 0;
     if (sigs.length > 50) log.info?.(`[poller] ${address.slice(0, 6)}… ${sigs.length} new signatures`);
     let changes = 0;
-    const BATCH = 8;
+    const BATCH = 25;
     for (let i = 0; i < sigs.length; i += BATCH) {
       const batch = sigs.slice(i, i + BATCH);
       const txs = await Promise.all(batch.map((s) => (s.err || seen.get(s.signature) ? null : fetchTx(s.signature))));
