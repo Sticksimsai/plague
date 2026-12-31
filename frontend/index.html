@@ -371,7 +371,7 @@ ol.lb li:first-child .rk{color:var(--gold)}
           <div class="row"><span class="nm c-zero" id="pBn">Deepest strain</span><span class="amt" id="pB">—</span><span class="who" id="pBw">First wallet to reach the deepest generation this epoch</span></div>
           <div class="row"><span class="nm c-vax" id="pCn">Cure fund</span><span class="amt" id="pC">—</span><span class="who" id="pCw">Split across vaccinated wallets by amount burned this epoch</span></div>
         </div>
-        <div class="epoch">Funded by the coin's pump.fun creator fees<span id="feesLine"></span> and paid from the prize wallet when the epoch ends. The leaderboard resets each epoch; the map keeps growing.</div>
+        <div class="epoch">Funded by the coin's pump.fun creator fees<span id="feesLine"></span> and paid from the prize wallet when the epoch ends. The leaderboard resets each epoch; the map keeps growing.<span id="prizeWalletLine"></span></div>
       </div>
     </div>
   </section>
@@ -1025,6 +1025,7 @@ function renderAll(live){
   $("sPrize").innerHTML=s.prize.sol.toFixed(2)+"<small>SOL</small>";
   $("prizeTotal").innerHTML=s.prize.pot.toFixed(2)+"<small>SOL</small>";
   $("epochId").textContent=s.epoch.id;
+  if(s.prize.wallet && !s.demo && !$("prizeWalletLine").firstChild){ const l=$("prizeWalletLine"); l.append(" Prize wallet: "); const k=document.createElement("a"); k.className="link"; k.href="https://solscan.io/account/"+encodeURIComponent(s.prize.wallet); k.target="_blank"; k.rel="noopener"; k.textContent=s.prize.wallet.slice(0,4)+"…"+s.prize.wallet.slice(-4); l.append(k); }
   $("feesLine").textContent=s.prize.feesClaimedSol?` (${s.prize.feesClaimedSol.toFixed(2)} SOL claimed so far, last ${ago(s.prize.lastFeeClaim)} ago)`:"";
   document.querySelectorAll(".r-min").forEach(e=>e.textContent=fmt(s.rules.minInfect)+" $PLAGUE");
   document.querySelectorAll(".r-active").forEach(e=>e.textContent=fmt(s.rules.minActiveHold)+" $PLAGUE");

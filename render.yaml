@@ -1,6 +1,8 @@
 # Render Blueprint for $PLAGUE: backend (indexer + API) and the website.
-# Secrets are not stored here: RPC_URL and EPOCH_START are asked for when the Blueprint is applied,
-# and the prize keypair is added in the dashboard as a Secret File named prize-keypair.json.
+# Settings marked sync: false are entered in the Render dashboard and never overwritten from here:
+# RPC_URL, EPOCH_START, MINT (your CA) and DEV_WALLET.
+# The prize wallet is created by the server on first start and its key is kept on the disk
+# (/app/data/prize-keypair.json). Its address is shown at /api/health: direct the coin's fees there.
 services:
   - type: web
     name: plague-api
@@ -23,21 +25,25 @@ services:
       - key: EPOCH_START
         sync: false
       - key: MINT
-        value: ooooday7QsNgqpBmku177HTVPDMoY3npByX5ckRRGbJ
+        sync: false
       - key: DEV_WALLET
-        value: J4zJJh6NrVirXhcDjUAQdCXAQjv2yWoL5vCNyfECrwPj
+        sync: false
       - key: PRIZE_WALLET
-        value: Eg7XomKnCujzeEa8QQo36Xkfa7e37SYXyZoG38Dhbsg5
+        value: auto
+      - key: AUTO_PAYOUT            # pay winners automatically when each round ends
+        value: "1"
       - key: DB_PATH
         value: /app/data/plague.db
       - key: PRIZE_KEYPAIR
-        value: /etc/secrets/prize-keypair.json
-      - key: FEE_CLAIM_HOURS
-        value: "0.083"
+        value: /app/data/prize-keypair.json
+      - key: FEE_CLAIM_SECONDS      # how often to check for fees shared to the prize wallet
+        value: "10"
       - key: MIN_CLAIM_QUOTE
         value: "0.02"
-      - key: EPOCH_HOURS
-        value: "24"
+      - key: EPOCH_HOURS            # round length: 0.25 = a payout every 15 minutes
+        value: "0.25"
+      - key: MIN_WINNER_AGE_MIN     # winners must be infected at least this long before the round ends
+        value: "2"
       - key: WEBHOOK_SECRET
         generateValue: true
 

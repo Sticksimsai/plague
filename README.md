@@ -106,10 +106,21 @@ The poller and webhook can run together. Each transaction is only counted once.
 
 ## 7. Fee claiming
 
-With `FEE_CLAIM_HOURS` set (for example `0.083` for every 5 minutes), the server moves pump.fun creator fees to
-the prize wallet: through fee sharing, or by collecting directly if the prize wallet is the creator. It works on
-the bonding curve and after graduation to PumpSwap. Amounts below `MIN_CLAIM_QUOTE` SOL are left to build up so
-network fees don't eat them. The prize keypair only pays the network fee.
+Every `FEE_CLAIM_SECONDS` (10 by default on Render) the server checks the coin's pump.fun creator fees, on the
+bonding curve and after graduation to PumpSwap. Once at least `MIN_CLAIM_QUOTE` SOL is waiting, it moves it to the
+prize wallet. Smaller amounts are left to build up so network fees don't eat them.
+
+Two ways to set it up:
+
+- **Dev wallet collects (Render default):** add the creator's keypair as the Secret File `dev-keypair.json`. Each
+  claim is one transaction that collects the fees into the dev wallet and sends exactly that amount on to the prize
+  wallet. If the collect brings in less than expected, the whole transaction fails and nothing moves. The dev
+  wallet key lives on the server, so keep only what it needs for network fees in it.
+- **Fee sharing:** set pump.fun fee sharing to 100% → prize wallet with `scripts/pump-fee-share.js`, and point
+  `FEE_CLAIM_KEYPAIR` at the prize keypair. The dev key then never touches the server.
+
+Claim transactions are not trades: they don't count as volume on pump.fun or DexScreener. Each check makes a
+few Helius requests (about 30,000 a day at 10 seconds), so use a paid Helius plan.
 
 By hand:
 
@@ -118,23 +129,23 @@ node scripts/claim-fees.js            # shows what's ready
 node scripts/claim-fees.js --execute  # moves it
 ```
 
-Claims are listed at `/api/fees` and the map shows the total. If fee sharing isn't set up for the prize wallet,
-the log says so and nothing is sent.
+Claims are listed at `/api/fees` and the map shows the total.
 
-## 8. Paying prizes
+## 8. Prize wallet and payouts
 
-After an epoch ends:
+**Server-made wallet (Render default).** With `PRIZE_WALLET=auto` the server creates the prize wallet on first
+start and keeps its key on the persistent disk, so the key is never typed or pasted anywhere. The address is in
+the logs and at `/api/health`. On pump.fun, share the coin's creator fees 100% to that address. Send it about
+0.02 SOL once so it can pay network fees. Back the key up from the Render **Shell** tab with
+`cat /app/data/prize-keypair.json`, and store it somewhere safe: if the disk is deleted, the wallet is gone.
 
-```bash
-docker compose exec api node scripts/payout.js             # dry run: shows winners and amounts
-mkdir -p secrets && cp prize-keypair.json secrets/         # only on the droplet, never in git
-docker compose exec api node scripts/payout.js --execute   # sends SOL from the prize wallet
-docker compose exec api node scripts/payout.js --epoch 3   # a specific epoch
-```
+**Automatic payouts.** With `AUTO_PAYOUT=1` the server pays each round about two minutes after it ends: top
+spreader, deepest strain and the cure fund, by the `SPLIT_*` shares. A round is never paid twice, and a share
+with no winner stays in the wallet for the next round. Safety limits: the top spreader needs a score of at least
+`MIN_WINNER_SCORE`, winners must have been infected at least `MIN_WINNER_AGE_MIN` minutes before the round
+ended, and `MAX_PAYOUT_SOL` caps a round (0 = no cap). Payouts are listed at `/api/payouts`.
 
-If a category has no winner (for example nobody got vaccinated), its share stays in the prize wallet and rolls
-into the next epoch. An epoch is never paid twice. Payouts are recorded and visible at `/api/payouts`. Review the dry run every time
-before you run `--execute`.
+By hand: `node scripts/payout.js` previews the last round, `--execute` sends it.
 
 ---
 
@@ -147,9 +158,9 @@ before you run `--execute`.
   indexer, and they can't keep a disk.
 - **plague-site:** the website as a free static site. Its `PLAGUE_API` setting tells the page where the API is.
 
-When applying the Blueprint, Render asks for `RPC_URL` (your Helius URL) and `EPOCH_START`. Then, in the
-dashboard, open **plague-api → Environment → Secret Files** and add `prize-keypair.json` with the prize
-wallet's `[12,34,...]` keypair. Custom domains go under each service's **Settings → Custom Domains**:
+When applying the Blueprint, Render asks for `RPC_URL`, `EPOCH_START`, `MINT` and `DEV_WALLET`. Then, in the
+dashboard, open **plague-api → Environment → Secret Files** and add `prize-keypair.json` (the prize wallet's
+`[12,34,...]` keypair) and `dev-keypair.json` (the coin creator's keypair). Custom domains go under each service's **Settings → Custom Domains**:
 `api.plague.run` on plague-api, `plague.run` and `www.plague.run` on plague-site. Set the site's
 `PLAGUE_API` to `https://api.plague.run` once that domain is verified.
 

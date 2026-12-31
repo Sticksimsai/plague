@@ -30,8 +30,8 @@ function stub({ creator, distributable = 0.5e9, canDistribute = true, shareholde
   };
 }
 const conn = { getAccountInfo: async () => ({ data: Buffer.alloc(0) }) };
-const send = async () => 'SIG', log = { info: () => {} };
-const run = (s, execute = false) => claimFees(cfg, { execute, signer: prize, conn, sdk: s, send, log });
+let lastTx; const send = async (tx) => { lastTx = tx; return 'SIG'; }, log = { info: () => {} };
+const run = (s, execute = false, signer = prize) => claimFees(cfg, { execute, signer, conn, sdk: s, send, log });
 
 // fee sharing, 100% to prize: preview, then distribute
 let [r] = await run(stub({ creator: sharing, shareholders: [{ address: prize.publicKey, shareBps: 10000 }] }));
@@ -52,7 +52,20 @@ assert.equal(r.status, 'below minimum'); assert.equal(r.quote, 0.015);
 assert.equal(r.status, 'claimed'); assert.equal(r.mode, 'creator'); assert.equal(r.quote, 0.31);
 assert.deepEqual(calls.map((c) => c[0]), ['sweep', 'collect']);
 
+// dev wallet is the creator: collect and forward exactly the collected amount to the prize wallet, in one transaction
+const dev = Keypair.generate();
+[r] = await run(stub({ creator: dev.publicKey, vault: 0.25e9, bucket: 0.05e9 }), true, dev);
+assert.equal(r.status, 'claimed'); assert.equal(r.mode, 'dev collect → prize'); assert.equal(r.quote, 0.3);
+assert.deepEqual(calls.map((c) => c[0]), ['sweep', 'collect']);
+const transfer = lastTx.instructions[lastTx.instructions.length - 1];
+assert.equal(transfer.programId.toBase58(), '11111111111111111111111111111111');
+assert.ok(transfer.keys[0].pubkey.equals(dev.publicKey)); assert.ok(transfer.keys[1].pubkey.equals(prize.publicKey));
+assert.equal(transfer.data.readBigUInt64LE(4), 300000000n);
+// dev wallet below the minimum: nothing sent
+[r] = await run(stub({ creator: dev.publicKey, vault: 0.01e9 }), true, dev);
+assert.equal(r.status, 'below minimum');
+
 // someone else is the creator, with no fee sharing
 [r] = await run(stub({ creator: Keypair.generate().publicKey }), true);
-assert.equal(r.status, 'skipped'); assert.match(r.note, /fee sharing/);
+assert.equal(r.status, 'skipped'); assert.match(r.note, /FEE_CLAIM_KEYPAIR/);
 console.log('All pump.fun fee tests passed ✔');

@@ -12,6 +12,7 @@ import { makeChainJobs } from './chain.js';
 import { buildSnapshot, walletInfo } from './graph.js';
 import { makeFeeJob } from './feejob.js';
 import { seedPoolOwners } from './pools.js';
+import { makePayoutJob } from './payouts.js';
 import { kv as kvStore } from './db.js';
 
 const db = openDb(cfg);
@@ -50,7 +51,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(cors({ origin: cfg.corsOrigins.length ? cfg.corsOrigins : true }));
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, worker: cfg.worker, mint: cfg.mint }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, worker: cfg.worker, mint: cfg.mint, prizeWallet: cfg.prizeWallet || null, autoPayout: cfg.autoPayout }));
 
 app.get('/api/graph', (req, res) => {
   snapshot();
@@ -89,7 +90,7 @@ app.post('/webhook/helius', express.json({ limit: '25mb' }), (req, res) => {
   res.json({ ok: true, changes });
 });
 
-app.listen(cfg.port, () => console.log(`[api] listening on :${cfg.port} (worker ${cfg.worker ? 'on' : 'off'})`));
+app.listen(cfg.port, () => console.log(`[api] listening on :${cfg.port} (worker ${cfg.worker ? 'on' : 'off'})${cfg.prizeWallet ? ` · prize wallet ${cfg.prizeWallet}` : ''}`));
 
 /* ---------- background worker ---------- */
 if (cfg.worker) {
@@ -102,10 +103,14 @@ if (cfg.worker) {
   every(jobs.refreshStats, cfg.statsMs, 1000);
   every(jobs.reconcileBalances, cfg.reconcileMs, 20_000);
   every(jobs.resolveNames, 60_000, 30_000);
-  if (cfg.feeClaimHours > 0) {
+  if (cfg.feeClaimMs > 0) {
     const feeJob = makeFeeJob({ db, cfg, onChange: markDirty });
-    every(feeJob, cfg.feeClaimHours * 3600_000, 60_000);
-    console.log(`[fees] auto-claim every ${cfg.feeClaimHours}h into ${cfg.prizeWallet}`);
+    every(feeJob, cfg.feeClaimMs, 15_000); // the next check starts only after the previous one finishes
+    console.log(`[fees] checking every ${cfg.feeClaimMs / 1000}s, sending to ${cfg.prizeWallet}`);
+  }
+  if (cfg.autoPayout && cfg.prizeWallet) {
+    every(makePayoutJob({ db, cfg, kv: kvStore(db), onChange: markDirty }), 60_000, 90_000);
+    console.log(`[payout] automatic payouts on, from ${cfg.prizeWallet}`);
   }
 }
 

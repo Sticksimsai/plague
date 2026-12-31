@@ -110,6 +110,7 @@ export function buildSnapshot(db, cfg) {
       split: cfg.split,
       cureWallets: ep.cure.length,
       cureBurned: Math.round(curedBurn),
+      wallet: cfg.prizeWallet || null,
       feesClaimedSol: Math.round(fees.total * 1000) / 1000,
       lastFeeClaim: fees.last,
     },

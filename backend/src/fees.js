@@ -1,15 +1,16 @@
 // Moves $PLAGUE's pump.fun creator fees into the prize wallet.
 //
 // Two setups work:
-//  1. Fee sharing (recommended): the coin's creator set up pump.fun fee sharing once, paying 100% to
-//     PRIZE_WALLET (scripts/pump-fee-share.js does it). Distributing is then open to anyone, so the server
-//     only needs a key that pays the network fee (the prize keypair). The dev wallet key never touches it.
-//  2. Prize wallet is the creator: the coin was launched from the prize wallet, so it collects directly.
+//  1. Creator collects directly: FEE_CLAIM_KEYPAIR is the coin creator's key (the dev wallet). The server
+//     collects as the creator and, in the same transaction, sends exactly what it collected to PRIZE_WALLET.
+//     If the creator is the prize wallet itself, nothing needs forwarding.
+//  2. Fee sharing: the creator set up pump.fun fee sharing paying PRIZE_WALLET (scripts/pump-fee-share.js).
+//     Distributing is open to anyone, so the server only needs a key that pays the network fee.
 //
 // Uses the official pump.fun SDK (@pump-fun/pump-sdk) for every account and instruction.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { Connection, Keypair, PublicKey, Transaction, ComputeBudgetProgram, sendAndConfirmTransaction } from '@solana/web3.js';
+import { Connection, Keypair, PublicKey, Transaction, SystemProgram, ComputeBudgetProgram, sendAndConfirmTransaction } from '@solana/web3.js';
 
 const require = createRequire(import.meta.url);
 const NATIVE_MINT = 'So11111111111111111111111111111111111111112';
@@ -60,20 +61,24 @@ export async function claimFees(cfg, { execute = false, log = console, signer, c
       return out({ ...r, status: 'claimed', sig: await send(new Transaction().add(...built.instructions)) });
     }
 
-    /* ---- 2. prize wallet is the creator ---- */
+    /* ---- 2. the claim key is the creator (dev wallet, or the prize wallet itself) ---- */
     if (bc.creator.equals(payer)) {
-      const vault = lamportsToSol(await online.getCreatorVaultBalanceBothPrograms(payer));
-      const bucket = lamportsToSol(bc.creatorFee);
-      const r = { ...base, mode: 'creator', quote: vault + bucket };
+      const vaultLamports = BigInt((await online.getCreatorVaultBalanceBothPrograms(payer)).toString());
+      const bucketLamports = BigInt(bc.creatorFee?.toString?.() ?? '0');
+      const total = vaultLamports + bucketLamports;
+      const forward = !prize.equals(payer);
+      const r = { ...base, mode: forward ? 'dev collect → prize' : 'creator', quote: Number(total) / 1e9 };
       if (r.quote < cfg.minClaimQuote) return out({ ...r, status: 'below minimum' });
       if (!execute) return out({ ...r, status: 'ready' });
       const ixs = [];
-      if (bucket > 0) ixs.push(await sdk.PUMP_SDK.sweepCreatorFeeInstruction({ payer, mint, creator: payer, quoteMint }));
+      if (bucketLamports > 0n) ixs.push(await sdk.PUMP_SDK.sweepCreatorFeeInstruction({ payer, mint, creator: payer, quoteMint }));
       ixs.push(...await online.collectCoinCreatorFeeInstructions(payer, payer));
+      // Same transaction: if the collect brings in less than expected, the whole thing fails and nothing moves.
+      if (forward) ixs.push(SystemProgram.transfer({ fromPubkey: payer, toPubkey: prize, lamports: total }));
       return out({ ...r, status: 'claimed', sig: await send(new Transaction().add(...ixs)) });
     }
 
-    return out({ ...base, status: 'skipped', note: `Creator is ${bc.creator.toBase58()}. Set up fee sharing to the prize wallet (scripts/pump-fee-share.js)` });
+    return out({ ...base, status: 'skipped', note: `Creator is ${bc.creator.toBase58()}, but the claim key is ${payer.toBase58()}. Set FEE_CLAIM_KEYPAIR to the creator's key, or set up fee sharing to the prize wallet` });
   } catch (e) {
     return out({ ...base, status: 'error', note: e.message });
   }
