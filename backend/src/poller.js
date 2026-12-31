@@ -63,12 +63,53 @@ export function makePoller({ rpc, db, cfg, apply, onChange, log = console }) {
     return changes;
   }
 
+  // Fast path (Helius): getTransactionsForAddress returns 100 full transactions per request, oldest first,
+  // so a busy coin is replayed ~100x faster than one getTransaction call per trade. Falls back to the
+  // standard path above if the RPC doesn't offer the method.
+  let fast = /helius/i.test(cfg.rpcUrl) && process.env.FAST_SYNC !== '0', fastLimit = 100, fastFails = 0;
+  async function fastSync() {
+    const passStart = Math.floor(Date.now() / 1000);
+    let token = null, changes = 0, pages = 0, lastSlot = kv.get('fast:slot', 0);
+    const fromSlot = lastSlot;
+    for (;;) {
+      const opts = { transactionDetails: 'full', sortOrder: 'asc', limit: fastLimit, encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed', filters: { status: 'succeeded', slot: { gte: fromSlot } } };
+      if (token) opts.paginationToken = token;
+      const res = await rpc('getTransactionsForAddress', [cfg.mint, opts]);
+      const data = res?.data || [];
+      let pageChanges = 0, lastT = null;
+      for (const tx of data) {
+        const sig = tx.transaction?.signatures?.[0];
+        if (sig && !seen.get(sig)) pageChanges += apply(mintDeltas(tx, cfg.mint)).changes;
+        if (tx.slot > lastSlot) lastSlot = tx.slot;
+        if (tx.blockTime) lastT = tx.blockTime;
+      }
+      changes += pageChanges; pages++;
+      if (data.length) { kv.set('fast:slot', lastSlot); if (lastT) kv.set('synced_through', lastT - 1); }
+      if (pageChanges) onChange?.();
+      if (pages % 50 === 0) log.info?.(`[poller] fast sync: ${pages * fastLimit} transactions this pass, at ${lastT ? new Date(lastT * 1000).toISOString().slice(11, 19) : '?'} UTC`);
+      token = res?.paginationToken || null;
+      if (!token || !data.length) break;
+    }
+    kv.set('synced_through', passStart - 10); // reached the tip: everything up to the start of this pass is counted
+    fastFails = 0;
+    return changes;
+  }
+
   let running = false;
   async function loop() {
     if (running) return;
     running = true;
     for (;;) {
-      for (const a of addresses) {
+      if (fast) {
+        try { await fastSync(); }
+        catch (e) {
+          fastFails++;
+          log.error?.(`[poller] fast sync: ${e.message}`);
+          if (fastFails === 2 && fastLimit > 25) { fastLimit = 25; fastFails = 0; log.warn?.('[poller] fast sync: retrying with smaller pages'); }
+          else if (fastFails >= 3) { fast = false; log.warn?.('[poller] fast sync unavailable, using the standard path'); }
+        }
+      }
+      for (const a of fast ? cfg.extraWatch : addresses) {
         try { await syncAddress(a); } catch (e) { log.error?.(`[poller] ${a.slice(0, 6)}…`, e.message); }
       }
       await sleep(cfg.pollMs);
