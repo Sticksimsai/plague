@@ -65,6 +65,7 @@ export const cfg = {
   dbPath: process.env.DB_PATH || './data/plague.db',
   worker: process.env.WORKER !== '0',
   pollMs: num('POLL_MS', 4000),
+  pollBatch: Math.max(1, num('POLL_BATCH', 12)),   // transactions fetched at once; lower it if the RPC rate-limits
   reconcileMs: num('RECONCILE_MS', 10 * 60 * 1000),
   statsMs: num('STATS_MS', 60 * 1000),
   snapshotMs: num('SNAPSHOT_MS', 3000),

@@ -38,11 +38,13 @@ export function makePoller({ rpc, db, cfg, apply, onChange, log = console }) {
   }
 
   async function syncAddress(address) {
+    const listedAt = Math.floor(Date.now() / 1000);
     const sigs = await listNewSignatures(address);
-    if (!sigs.length) return 0;
+    // synced_through = the chain time up to which every transaction has been counted
+    if (!sigs.length) { if (address === cfg.mint) kv.set('synced_through', listedAt - 5); return 0; }
     if (sigs.length > 50) log.info?.(`[poller] ${address.slice(0, 6)}… ${sigs.length} new signatures`);
     let changes = 0;
-    const BATCH = 25;
+    const BATCH = cfg.pollBatch;
     for (let i = 0; i < sigs.length; i += BATCH) {
       const batch = sigs.slice(i, i + BATCH);
       const txs = await Promise.all(batch.map((s) => (s.err || seen.get(s.signature) ? null : fetchTx(s.signature))));
@@ -54,6 +56,8 @@ export function makePoller({ rpc, db, cfg, apply, onChange, log = console }) {
         }
         kv.set(`cursor:${address}`, s.signature);
       }
+      const lastT = batch[batch.length - 1].blockTime;
+      if (address === cfg.mint && lastT) kv.set('synced_through', lastT - 1);
       if (changes) onChange?.();
     }
     return changes;

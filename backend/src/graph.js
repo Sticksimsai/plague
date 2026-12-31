@@ -91,6 +91,7 @@ export function buildSnapshot(db, cfg) {
   return {
     v: 1,
     updatedAt: now,
+    syncedThrough: kv.get('synced_through', null),
     mint: cfg.mint,
     supply: kv.get('supply', null),
     priceSol: kv.get('price_sol', null),

@@ -39,10 +39,11 @@ export async function detectPoolOwners(rpc, cfg, owners, log = console) {
 
 let mintChecked = false;
 export async function detectMintProgram(rpc, cfg, log = console) {
-  if (mintChecked || cfg.tokenProgramForced) return;
+  if (mintChecked || cfg.tokenProgramForced) return true;
   try {
     const r = await rpc('getAccountInfo', [cfg.mint, { encoding: 'base64', dataSlice: { offset: 0, length: 0 } }]);
     const owner = r?.value?.owner;
     if (owner === TOKEN_2022_PROGRAM || owner === TOKEN_PROGRAM) { cfg.tokenProgram = owner; mintChecked = true; log.info?.(`[pools] mint uses ${owner === TOKEN_2022_PROGRAM ? 'Token-2022' : 'SPL Token'}`); }
   } catch (e) { log.error?.('[pools] mint program', e.message); }
+  return mintChecked;
 }

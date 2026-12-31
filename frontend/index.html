@@ -227,6 +227,15 @@ ol.lb li:first-child .rk{color:var(--gold)}
 .bk-h{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
 .bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
 .bgrid .bcard{width:auto}
+.payrow{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;gap:4px 16px;align-items:baseline;padding:9px 12px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums}
+.payrow:last-child{border-bottom:0}
+.payrow time{color:var(--dim)}
+.payrow .cat{font-weight:500}
+.payrow .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.payrow .who button{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.payrow .amt{color:var(--gold);font-weight:500;text-align:right;white-space:nowrap}
+.paysum{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--muted)}
+@media (max-width:700px){.payrow{grid-template-columns:auto minmax(0,1fr) auto}.payrow .who{grid-column:1/3}.payrow time{display:none}}
 .credit{font-family:var(--mono);font-size:11px;color:var(--dim);text-align:center;padding:4px 0 0;max-width:80ch;margin:0 auto;line-height:1.6}
 .credit a{color:var(--muted)}
 @media (max-width:1100px){
@@ -342,6 +351,11 @@ ol.lb li:first-child .rk{color:var(--gold)}
       <div class="bk-h"><span>Offspring</span><span id="kidCount"></span></div>
       <div class="bgrid" id="bgrid"></div>
     </div>
+  </section>
+
+  <section class="panel" id="payPanel" aria-label="Payouts" hidden>
+    <h2><span>Payouts · sent on-chain</span><span class="paysum" id="paySum"></span></h2>
+    <div id="payList"></div>
   </section>
 
   <section class="lower">
@@ -639,7 +653,12 @@ $("skipBtn").onclick=skipReplay;
 $("replayBtn").onclick=()=>{ hideTip(); hovered=null; fit(true); startReplay(); };
 
 function overlay(t,p){ $("ovT").textContent=t; $("ovP").textContent=p; $("overlay").hidden=false; }
-function setLive(kind,text){ const el=$("live"); el.classList.toggle("err",kind==="err"); el.lastChild.textContent = kind==="ok" ? (snap&&snap.demo?"Demo":"Live") : text; }
+function setLive(kind,text){
+  const el=$("live"); el.classList.toggle("err",kind==="err");
+  // if the backend is still replaying history, say how far behind the map is
+  const lag = snap && snap.syncedThrough ? Math.round((Date.now()/1000 - snap.syncedThrough)/60) : 0;
+  el.lastChild.textContent = kind==="ok" ? (snap&&snap.demo ? "Demo" : lag>=3 ? `Catching up · ${lag} min behind` : "Live") : text;
+}
 
 /* =====================================================================
    Sprites
@@ -1063,6 +1082,27 @@ function renderAll(live){
   if(hovered) showTip(hovered);
   drawSpark();
 }
+
+/* ---------- payouts: every prize the server has sent, with its transaction ---------- */
+const CAT={"super-spreader":["Top spreader","c-inf"],"deepest-strain":["Deepest strain","c-zero"],"cure-fund":["Cure fund","c-vax"]};
+async function loadPayouts(){
+  if(demo) return;
+  try{
+    const r=await fetch(API+"/api/payouts",{cache:"no-store"}); if(!r.ok) return;
+    const rows=(await r.json()).filter(p=>p.status==="sent"&&p.sig);
+    $("payPanel").hidden=false;
+    const total=rows.reduce((t,p)=>t+p.lamports,0)/1e9, rounds=new Set(rows.map(p=>p.epoch)).size;
+    $("paySum").textContent=rows.length?`${total.toFixed(3)} SOL across ${rounds} round${rounds===1?"":"s"}`:"";
+    const list=$("payList");
+    if(!rows.length){ list.innerHTML='<p class="empty" style="margin:0;padding:12px">No payouts yet. Winners are paid when each round ends.</p>'; return; }
+    list.innerHTML=rows.slice(0,40).map(p=>{
+      const c=CAT[p.category]||[p.category,""], n=byAddr.get(p.address), who=n?label(n):String(p.address).slice(0,4)+"…"+String(p.address).slice(-4);
+      return `<div class="payrow"><time>${clock(p.created_at)}</time><span class="cat ${c[1]}">Round ${esc(p.epoch)} · ${esc(c[0])}</span><span class="who">${n?`<button type="button" data-a="${esc(p.address)}">${esc(who)}</button>`:`<a class="link" href="https://solscan.io/account/${encodeURIComponent(p.address)}" target="_blank" rel="noopener">${esc(who)}</a>`}</span><span class="amt">${(p.lamports/1e9).toFixed(4)} SOL</span><a class="link" href="https://solscan.io/tx/${encodeURIComponent(p.sig)}" target="_blank" rel="noopener">tx ↗</a></div>`;
+    }).join("");
+    list.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{ const n=byAddr.get(b.dataset.a); if(n){ select(n); focus(n); box.scrollIntoView({behavior:"smooth",block:"center"}); } });
+  }catch{}
+}
+loadPayouts(); setInterval(loadPayouts, 30000);
 
 setInterval(()=>{
   if(snap){ let s=Math.max(0,Math.floor(snap.epoch.end-Date.now()/1000)); const h=String(Math.floor(s/3600)).padStart(2,"0"),m=String(Math.floor(s%3600/60)).padStart(2,"0"),x=String(s%60).padStart(2,"0"); $("epochClock").textContent=`Ends in ${h}:${m}:${x}`; }

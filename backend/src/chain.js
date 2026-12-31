@@ -10,7 +10,8 @@ export function makeChainJobs({ rpc, db, cfg, onChange, log = console }) {
 
   // Overwrites every balance with the real on-chain token account totals.
   async function reconcileBalances() {
-    await detectMintProgram(rpc, cfg, log);
+    // Never guess the token program: reconciling against the wrong one would wipe every balance.
+    if (!(await detectMintProgram(rpc, cfg, log))) { log.warn?.('[chain] mint not readable yet, skipping balance reconcile'); return; }
     const filters = [{ memcmp: { offset: 0, bytes: cfg.mint } }];
     if (cfg.tokenProgram === TOKEN_PROGRAM) filters.unshift({ dataSize: 165 });
     const accounts = await rpc('getProgramAccounts', [cfg.tokenProgram, { encoding: 'jsonParsed', commitment: 'confirmed', filters }], { retries: 3 });
@@ -21,6 +22,7 @@ export function makeChainJobs({ rpc, db, cfg, onChange, log = console }) {
       const amt = Number(info.tokenAmount.uiAmountString ?? info.tokenAmount.uiAmount ?? 0);
       all.set(info.owner, (all.get(info.owner) || 0) + amt);
     }
+    if (!all.size) { log.warn?.('[chain] no token accounts returned, keeping current balances'); return; }
     // Safety net: the biggest holders that are pump.fun program accounts are pool vaults too.
     const added = await detectPoolOwners(rpc, cfg, [...all].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([o]) => o), log);
     if (added.length) kv.set('pool_owners_detected', [...cfg.poolSet]);

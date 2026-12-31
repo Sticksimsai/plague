@@ -75,6 +75,9 @@ export function makePayoutJob({ db, cfg, kv, onChange, log = console }) {
     if (id < 0 || alreadyPaid(db, id)) return;
     const state = kv.get(`payout:${id}`, { tries: 0 });
     if (state.done || state.tries >= 3) return;
+    // Only pay a round once every transaction up to its end has been counted, so nobody is paid on partial data.
+    const synced = kv.get('synced_through', 0), end = epochById(cfg, id).end;
+    if (synced < end) { if (!state.waiting) { kv.set(`payout:${id}`, { ...state, waiting: true }); log.warn?.(`[payout] round ${id}: waiting, indexer is ${Math.round((end - synced) / 60)} min behind the end of the round`); } return; }
     try {
       const plan = await planEpoch(db, cfg, id);
       for (const s of plan.skipped) log.warn?.(`[payout] round ${id}: skipped ${s}`);
